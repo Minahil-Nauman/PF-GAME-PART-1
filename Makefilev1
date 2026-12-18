@@ -1,0 +1,15 @@
+CXXFLAGS = -g3 -Wall -fmessage-length=0
+
+OBJS = util.o game.o
+
+LIBS = -lfreeglut -lglu32 -lopengl32 -lfreeimage -pthread
+
+TARGET = game.exe
+
+$(TARGET): $(OBJS)
+	$(CXX) -o $(TARGET) $(OBJS) $(LIBS)
+
+all: $(TARGET)
+
+clean:
+	rm -f $(OBJS) $(TARGET)
