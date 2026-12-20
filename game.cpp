@@ -39,3 +39,37 @@ void setMessage(const char* fmt, ...) {
     vsnprintf(message, sizeof(message), fmt, args); va_end(args);
     messageUntilMs = nowMs() + 2200;
 }
+void initHighScores() {
+    hsNames = new char*[HS_SIZE]; hsScores = new int[HS_SIZE];
+    for (int i = 0; i < HS_SIZE; i++) { hsNames[i] = new char[NAME_MAX + 2]; hsNames[i][0] = '\0'; hsScores[i] = 0; }
+    hsCount = 0;
+}
+void freeHighScores() {
+    if (hsNames) { for (int i = 0; i < HS_SIZE; i++) delete[] hsNames[i]; delete[] hsNames; hsNames = NULL; }
+    delete[] hsScores; hsScores = NULL; hsCount = 0;
+}
+void sortHighScores() {
+    for (int i = 0; i < hsCount - 1; i++)
+        for (int j = 0; j < hsCount - 1 - i; j++)
+            if (hsScores[j] < hsScores[j + 1]) {
+                int ts = hsScores[j]; hsScores[j] = hsScores[j + 1]; hsScores[j + 1] = ts;
+                char tmp[NAME_MAX + 2]; strcpy(tmp, hsNames[j]); strcpy(hsNames[j], hsNames[j + 1]); strcpy(hsNames[j + 1], tmp);
+            }
+}
+void loadHighScores() {
+    hsCount = 0; FILE* f = fopen("highscores.txt", "r"); if (!f) return;
+    while (hsCount < HS_SIZE && fscanf(f, "%15s %d", hsNames[hsCount], &hsScores[hsCount]) == 2) hsCount++;
+    fclose(f); sortHighScores();
+}
+void saveHighScores() {
+    FILE* f = fopen("highscores.txt", "w"); if (!f) return;
+    for (int i = 0; i < hsCount; i++) fprintf(f, "%s %d\n", hsNames[i], hsScores[i]);
+    fclose(f);
+}
+bool updateHighScores(const char* name, int sc) {
+    if (sc <= 0 || (hsCount == HS_SIZE && sc <= hsScores[HS_SIZE - 1])) return false;
+    int pos = (hsCount < HS_SIZE) ? hsCount : HS_SIZE - 1;
+    strcpy(hsNames[pos], name); hsScores[pos] = sc;
+    if (hsCount < HS_SIZE) hsCount++;
+    sortHighScores(); saveHighScores(); return true;
+}
