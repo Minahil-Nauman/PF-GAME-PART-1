@@ -72,4 +72,56 @@ bool updateHighScores(const char* name, int sc) {
     strcpy(hsNames[pos], name); hsScores[pos] = sc;
     if (hsCount < HS_SIZE) hsCount++;
     sortHighScores(); saveHighScores(); return true;
+}void allocBoard() {
+    if (grid) return;
+    grid = new int*[GRID_N];
+    for (int i = 0; i < GRID_N; i++) grid[i] = new int[GRID_N];
+}
+void freeAll() {
+    if (grid) { for (int i = 0; i < GRID_N; i++) delete[] grid[i]; delete[] grid; grid = NULL; }
+    delete[] cars; cars = NULL; carCount = carCap = 0;
+    delete[] waiting; waiting = NULL; waitCount = 0;
+}
+int carAt(int r, int c) { for (int i = 0; i < carCount; i++) if (cars[i].r == r && cars[i].c == c) return i; return -1; }
+int passengerAt(int r, int c) { for (int i = 0; i < waitCount; i++) if (waiting[i].r == r && waiting[i].c == c) return i; return -1; }
+bool inBounds(int r, int c) { return r >= 0 && r < GRID_N && c >= 0 && c < GRID_N; }
+bool roadsConnected() {
+    int total = 0;
+    for (int r = 0; r < GRID_N; r++) for (int c = 0; c < GRID_N; c++) if (grid[r][c] == CELL_ROAD) total++;
+    bool* seen = new bool[GRID_N * GRID_N]; int* stack = new int[GRID_N * GRID_N];
+    for (int i = 0; i < GRID_N * GRID_N; i++) seen[i] = false;
+    int top = 0, reached = 0, start = taxiR * GRID_N + taxiC, DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    seen[start] = true; stack[top++] = start;
+    while (top > 0) {
+        int cur = stack[--top]; reached++;
+        for (int d = 0; d < 4; d++) {
+            int nr = cur / GRID_N + DR[d], nc = cur % GRID_N + DC[d], ni = nr * GRID_N + nc;
+            if (inBounds(nr, nc) && grid[nr][nc] == CELL_ROAD && !seen[ni]) { seen[ni] = true; stack[top++] = ni; }
+        }
+    }
+    delete[] seen; delete[] stack; return reached == total;
+}
+void generateBoard() {
+    allocBoard(); taxiR = taxiC = 0;
+    for (int r = 0; r < GRID_N; r++) for (int c = 0; c < GRID_N; c++) grid[r][c] = CELL_ROAD;
+    int target = GRID_N * GRID_N * 35 / 100, placed = 0;
+    for (int attempts = 0; placed < target && attempts < 6000; attempts++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1), len = randInt(2, 5), n = 0;
+        bool h = rand() % 2 == 0;
+        if (placed + len > target) len = target - placed;
+        int* cr = new int[len]; int* cc = new int[len];
+        for (int k = 0; k < len; k++) {
+            int rr = r + (h ? 0 : k), cc2 = c + (h ? k : 0);
+            if (!inBounds(rr, cc2) || grid[rr][cc2] != CELL_ROAD || (rr == 0 && cc2 == 0)) break;
+            grid[rr][cc2] = CELL_BUILDING; cr[n] = rr; cc[n] = cc2; n++;
+        }
+        if (n > 0 && !roadsConnected()) { for (int k = 0; k < n; k++) grid[cr[k]][cc[k]] = CELL_ROAD; n = 0; }
+        placed += n; delete[] cr; delete[] cc;
+    }
+    for (int tries = 0; placed < target && tries < 20000; tries++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1);
+        if (grid[r][c] != CELL_ROAD || (r == 0 && c == 0)) continue;
+        grid[r][c] = CELL_BUILDING;
+        if (!roadsConnected()) grid[r][c] = CELL_ROAD; else placed++;
+    }
 }
