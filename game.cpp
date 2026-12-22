@@ -124,4 +124,65 @@ void generateBoard() {
         grid[r][c] = CELL_BUILDING;
         if (!roadsConnected()) grid[r][c] = CELL_ROAD; else placed++;
     }
+}bool isCellFree(int r, int c) {
+    if (!inBounds(r, c) || grid[r][c] != CELL_ROAD || (r == taxiR && c == taxiC)) return false;
+    if (carAt(r, c) >= 0 || passengerAt(r, c) >= 0) return false;
+    return !(hasPassenger && carried.destR == r && carried.destC == c);
 }
+bool placeObstacle() {
+    for (int tries = 0; tries < 300; tries++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1);
+        if (!isCellFree(r, c)) continue;
+        grid[r][c] = (rand() % 2 == 0) ? CELL_TREE : CELL_BOX;
+        if (roadsConnected()) return true;
+        grid[r][c] = CELL_ROAD;
+    }
+    return false;
+}
+bool spawnPassenger() {
+    if (waitCount >= MAX_WAITING) return false;
+    for (int tries = 0; tries < 500; tries++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1);
+        if (!isCellFree(r, c)) continue;
+        waiting[waitCount++] = {r, c, -1, -1}; return true;
+    }
+    return false;
+}
+void addCar() {
+    if (carCount == carCap) {
+        int newCap = (carCap == 0) ? 8 : carCap * 2;
+        Car* bigger = new Car[newCap];
+        for (int i = 0; i < carCount; i++) bigger[i] = cars[i];
+        delete[] cars; cars = bigger; carCap = newCap;
+    }
+    static const float palette[6][3] = {{0.2f,0.4f,0.9f},{0.4f,0.7f,0.2f},{0.4f,0.8f,0.8f},{0.6f,0.3f,0.8f},{0.5f,0.5f,0.55f},{0.1f,0.6f,0.45f}};
+    int DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    for (int tries = 0; tries < 500; tries++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1);
+        if (!isCellFree(r, c) || abs(r - taxiR) + abs(c - taxiC) < 5) continue;
+        int d = rand() % 4, p = rand() % 6;
+        cars[carCount++] = {r, c, DR[d], DC[d], palette[p][0], palette[p][1], palette[p][2], -100000};
+        return;
+    }
+}
+void pickDestination(const Passenger& p, int* outR, int* outC) {
+    for (int tries = 0; tries < 1000; tries++) {
+        int r = randInt(0, GRID_N - 1), c = randInt(0, GRID_N - 1);
+        if (grid[r][c] == CELL_ROAD && (r != p.r || c != p.c) && (r != taxiR || c != taxiC) && passengerAt(r, c) < 0) {
+            *outR = r; *outC = c; return;
+        }
+    }
+    *outR = *outC = 0;
+}
+void startGame() {
+    freeAll(); generateBoard();
+    waiting = new Passenger[MAX_WAITING]; waitCount = 0; hasPassenger = false;
+    score = drops = overtakes = 0; autoMode = wonGame = madeLeaderboard = false; message[0] = '\0';
+    for (int i = 0; i < 9; i++) placeObstacle();
+    for (int i = 0; i < 4; i++) addCar();
+    int n = randInt(MIN_WAITING, MAX_WAITING);
+    for (int i = 0; i < n; i++) spawnPassenger();
+    gameStartMs = lastCarMs = lastAutoMs = nowMs(); state = PLAYING;
+}
+void endGame() { wonGame = (score >= WIN_SCORE); madeLeaderboard = updateHighScores(playerName, score); autoMode = false; state = GAME_OVER; }
+int secondsLeft() { int left = GAME_SECONDS - (nowMs() - gameStartMs) / 1000; return left < 0 ? 0 : left; }
