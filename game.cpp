@@ -186,3 +186,157 @@ void startGame() {
 }
 void endGame() { wonGame = (score >= WIN_SCORE); madeLeaderboard = updateHighScores(playerName, score); autoMode = false; state = GAME_OVER; }
 int secondsLeft() { int left = GAME_SECONDS - (nowMs() - gameStartMs) / 1000; return left < 0 ? 0 : left; }
+int obstaclePenalty() { return (taxiColor == RED_TAXI) ? 2 : 4; }
+int carPenalty()      { return (taxiColor == RED_TAXI) ? 3 : 2; }
+void tryMoveTaxi(int dr, int dc) {
+    if (state != PLAYING) return;
+    int nr = taxiR + dr, nc = taxiC + dc;
+    if (!inBounds(nr, nc) || grid[nr][nc] == CELL_BUILDING) return;
+    if (grid[nr][nc] == CELL_TREE || grid[nr][nc] == CELL_BOX) {
+        int p = obstaclePenalty(); score -= p;
+        setMessage("Crashed into %s!  -%d", grid[nr][nc] == CELL_TREE ? "a tree" : "a box", p); return;
+    }
+    if (carAt(nr, nc) >= 0) { int p = carPenalty(); score -= p; setMessage("Hit another car!  -%d", p); return; }
+    if (passengerAt(nr, nc) >= 0) { score -= 5; setMessage("You hit a person!  -5"); return; }
+    int now = nowMs();
+    for (int i = 0; i < carCount; i++) {
+        bool beside = (cars[i].r == taxiR + dc && cars[i].c == taxiC + dr) || (cars[i].r == taxiR - dc && cars[i].c == taxiC - dr);
+        if (beside && now - cars[i].lastOvertakeMs > 2500) { cars[i].lastOvertakeMs = now; score += 1; overtakes++; setMessage("Overtake!  +1"); }
+    }
+    taxiR = nr; taxiC = nc;
+}
+void doPickDrop() {
+    if (state != PLAYING) return;
+    if (hasPassenger) {
+        if (taxiR == carried.destR && taxiC == carried.destC) {
+            hasPassenger = false; score += 10; drops++; setMessage("Passenger delivered!  +10");
+            if (waitCount < MAX_WAITING && rand() % 2 == 0) spawnPassenger();
+            while (waitCount < MIN_WAITING) spawnPassenger();
+            if (drops % 2 == 0) { addCar(); placeObstacle(); setMessage("Delivered!  +10   (more traffic!)"); }
+        } else setMessage("This is not the destination!");
+        return;
+    }
+    int DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    for (int d = 0; d < 4; d++) {
+        int idx = passengerAt(taxiR + DR[d], taxiC + DC[d]);
+        if (idx >= 0) {
+            carried = waiting[idx]; waiting[idx] = waiting[--waitCount];
+            pickDestination(carried, &carried.destR, &carried.destC); hasPassenger = true;
+            while (waitCount < MIN_WAITING) spawnPassenger();
+            setMessage("Passenger picked up - follow the green square!"); return;
+        }
+    }
+    setMessage("No passenger next to the taxi");
+}
+void moveCars() {
+    int DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    for (int i = 0; i < carCount; i++) {
+        bool keep = (cars[i].dr || cars[i].dc) && rand() % 10 < 7;
+        for (int tries = 0; tries < 5; tries++) {
+            int d = rand() % 4, dr = (keep && tries == 0) ? cars[i].dr : DR[d], dc = (keep && tries == 0) ? cars[i].dc : DC[d];
+            int nr = cars[i].r + dr, nc = cars[i].c + dc;
+            if (!inBounds(nr, nc) || grid[nr][nc] != CELL_ROAD || carAt(nr, nc) >= 0 || passengerAt(nr, nc) >= 0 || (nr == taxiR && nc == taxiC)) continue;
+            cars[i].r = nr; cars[i].c = nc; cars[i].dr = dr; cars[i].dc = dc; break;
+        }
+    }
+}bool cellPassable(int r, int c) { return inBounds(r, c) && grid[r][c] == CELL_ROAD && carAt(r, c) < 0 && passengerAt(r, c) < 0; }
+bool goalNextToPassenger(int r, int c) {
+    int DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    for (int d = 0; d < 4; d++) if (passengerAt(r + DR[d], c + DC[d]) >= 0) return true;
+    return false;
+}
+bool goalDestination(int r, int c) { return hasPassenger && r == carried.destR && c == carried.destC; }
+int bfsFirstStep(bool (*goal)(int, int), int* sdr, int* sdc) {
+    if (goal(taxiR, taxiC)) return 1;
+    int* parent = new int[GRID_N * GRID_N]; int* queue = new int[GRID_N * GRID_N];
+    for (int i = 0; i < GRID_N * GRID_N; i++) parent[i] = -2;
+    int head = 0, tail = 0, start = taxiR * GRID_N + taxiC, found = -1, DR[4] = {-1,1,0,0}, DC[4] = {0,0,-1,1};
+    parent[start] = -1; queue[tail++] = start;
+    while (head < tail && found < 0) {
+        int cur = queue[head++];
+        for (int d = 0; d < 4; d++) {
+            int nr = cur / GRID_N + DR[d], nc = cur % GRID_N + DC[d], ni = nr * GRID_N + nc;
+            if (!cellPassable(nr, nc) || parent[ni] != -2) continue;
+            parent[ni] = cur;
+            if (goal(nr, nc)) { found = ni; break; }
+            queue[tail++] = ni;
+        }
+    }
+    int result = 0;
+    if (found >= 0) {
+        int cur = found; while (parent[cur] != start) cur = parent[cur];
+        *sdr = cur / GRID_N - taxiR; *sdc = cur % GRID_N - taxiC; result = 2;
+    }
+    delete[] parent; delete[] queue; return result;
+}
+void autoStep() {
+    int dr = 0, dc = 0, res = hasPassenger ? bfsFirstStep(goalDestination, &dr, &dc) : bfsFirstStep(goalNextToPassenger, &dr, &dc);
+    if (res == 1) doPickDrop(); else if (res == 2) tryMoveTaxi(dr, dc);
+}float cellX(int c) { return OX + c * CELL; }
+float cellY(int r) { return OY + (GRID_N - 1 - r) * CELL; }
+void setColor(float r, float g, float b, float a = 1.0f) { glColor4f(r, g, b, a); }
+void fillRect(float x, float y, float w, float h) { glBegin(GL_QUADS); glVertex2f(x,y); glVertex2f(x+w,y); glVertex2f(x+w,y+h); glVertex2f(x,y+h); glEnd(); }
+void outlineRect(float x, float y, float w, float h) { glBegin(GL_LINE_LOOP); glVertex2f(x,y); glVertex2f(x+w,y); glVertex2f(x+w,y+h); glVertex2f(x,y+h); glEnd(); }
+void fillCircle(float cx, float cy, float rad) {
+    glBegin(GL_TRIANGLE_FAN); glVertex2f(cx, cy);
+    for (int i = 0; i <= 24; i++) { float a = i * 2.0f * 3.14159265f / 24.0f; glVertex2f(cx + cosf(a) * rad, cy + sinf(a) * rad); }
+    glEnd();
+}
+void drawLine(float x1, float y1, float x2, float y2) { glBegin(GL_LINES); glVertex2f(x1,y1); glVertex2f(x2,y2); glEnd(); }
+void drawText(float x, float y, const char* s, void* font = GLUT_BITMAP_HELVETICA_18) { glRasterPos2f(x,y); for (const char* p = s; *p; p++) glutBitmapCharacter(font,*p); }
+void drawTextCentered(float y, const char* s, void* font = GLUT_BITMAP_HELVETICA_18) { drawText((WIN_W - glutBitmapLength(font, (const unsigned char*)s)) / 2.0f, y, s, font); }
+void drawCarAt(float x, float y, float r, float g, float b, bool taxiSign) {
+    setColor(r,g,b); fillRect(x+4,y+10,32,17); setColor(r*0.8f,g*0.8f,b*0.8f); fillRect(x+10,y+27,20,8);
+    setColor(0.75f,0.9f,1.0f); fillRect(x+12,y+28,7,5); fillRect(x+21,y+28,7,5);
+    setColor(1.0f,1.0f,0.8f); fillRect(x+33,y+16,3,5);
+    if (taxiSign) { setColor(1,1,1); fillRect(x+15,y+35,10,3); setColor(0,0,0); outlineRect(x+15,y+35,10,3); }
+    setColor(0.05f,0.05f,0.05f); fillCircle(x+12,y+10,5); fillCircle(x+28,y+10,5);
+    setColor(0.7f,0.7f,0.7f); fillCircle(x+12,y+10,2); fillCircle(x+28,y+10,2);
+}
+void drawPerson(float x, float y) {
+    glLineWidth(2.5f); setColor(0.05f,0.05f,0.05f); fillCircle(x+20,y+31,5);
+    drawLine(x+20,y+26,x+20,y+14); drawLine(x+11,y+22,x+29,y+22); drawLine(x+20,y+14,x+13,y+5); drawLine(x+20,y+14,x+27,y+5); glLineWidth(1.0f);
+}
+void drawTree(float x, float y) { setColor(0.45f,0.25f,0.1f); fillRect(x+17,y+4,6,15); setColor(0.1f,0.5f,0.15f); fillCircle(x+20,y+26,12); setColor(0.2f,0.65f,0.25f); fillCircle(x+16,y+29,6); }
+void drawBox(float x, float y) { setColor(0.96f,0.72f,0.42f); fillRect(x+6,y+6,28,28); setColor(0.6f,0.38f,0.15f); outlineRect(x+6,y+6,28,28); drawLine(x+6,y+20,x+34,y+20); drawLine(x+20,y+6,x+20,y+34); }
+void drawBoard() {
+    for (int r = 0; r < GRID_N; r++) for (int c = 0; c < GRID_N; c++) {
+        float x = cellX(c), y = cellY(r);
+        if (grid[r][c] == CELL_BUILDING) {
+            setColor(0.04f,0.04f,0.07f); fillRect(x,y,CELL,CELL); setColor(0.22f,0.26f,0.36f);
+            for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) fillRect(x+6+i*16,y+6+j*16,9,9);
+        } else { setColor(1,1,1); fillRect(x,y,CELL,CELL); setColor(0.78f,0.78f,0.78f); outlineRect(x,y,CELL,CELL); }
+    }
+    if (hasPassenger) {
+        float x = cellX(carried.destC), y = cellY(carried.destR);
+        setColor(0.2f,0.85f,0.3f); fillRect(x+1,y+1,CELL-2,CELL-2); setColor(0,0.45f,0.1f); glLineWidth(3.0f); outlineRect(x+3,y+3,CELL-6,CELL-6); glLineWidth(1.0f); drawText(x+14,y+13,"D");
+    }
+    for (int r = 0; r < GRID_N; r++) for (int c = 0; c < GRID_N; c++) {
+        if (grid[r][c] == CELL_TREE) drawTree(cellX(c), cellY(r)); else if (grid[r][c] == CELL_BOX) drawBox(cellX(c), cellY(r));
+    }
+    for (int i = 0; i < waitCount; i++) drawPerson(cellX(waiting[i].c), cellY(waiting[i].r));
+    for (int i = 0; i < carCount; i++) drawCarAt(cellX(cars[i].c), cellY(cars[i].r), cars[i].cr, cars[i].cg, cars[i].cb, false);
+    float tx = cellX(taxiC), ty = cellY(taxiR);
+    if (taxiColor == YELLOW_TAXI) drawCarAt(tx,ty,1.0f,0.85f,0.1f,true); else drawCarAt(tx,ty,0.9f,0.1f,0.1f,true);
+    if (hasPassenger) { setColor(0.1f,0.8f,0.2f); fillCircle(tx+20,ty+33,4); }
+}
+void drawHUD() {
+    setColor(0.09f,0.11f,0.2f); fillRect(OX+BOARD_PX+10,OY,WIN_W-(OX+BOARD_PX+10)-10,BOARD_PX);
+    float px = OX + BOARD_PX + 25; char buf[160]; int secs = secondsLeft();
+    setColor(1.0f,0.85f,0.1f); drawText(px,790,"RUSH HOUR",GLUT_BITMAP_TIMES_ROMAN_24);
+    setColor(0.75f,0.75f,0.85f); drawText(px,735,"Player",GLUT_BITMAP_HELVETICA_12); setColor(1,1,1); drawText(px,713,playerName);
+    setColor(0.75f,0.75f,0.85f); drawText(px,665,"Score",GLUT_BITMAP_HELVETICA_12); snprintf(buf,sizeof(buf),"%d",score); drawText(px,635,buf,GLUT_BITMAP_TIMES_ROMAN_24);
+    setColor(0.75f,0.75f,0.85f); drawText(px,585,"Time left",GLUT_BITMAP_HELVETICA_12); setColor(secs<=20?1.0f:0.7f,secs<=20?0.4f:1.0f,secs<=20?0.4f:0.7f);
+    snprintf(buf,sizeof(buf),"%d:%02d",secs/60,secs%60); drawText(px,555,buf,GLUT_BITMAP_TIMES_ROMAN_24);
+    setColor(1,1,1);
+    snprintf(buf,sizeof(buf),"Delivered: %d",drops); drawText(px,500,buf);
+    snprintf(buf,sizeof(buf),"Taxi: %s",taxiColor==YELLOW_TAXI?"Yellow":"Red"); drawText(px,465,buf);
+    snprintf(buf,sizeof(buf),"Cars: %d",carCount); drawText(px,430,buf);
+    snprintf(buf,sizeof(buf),"Waiting: %d",waitCount); drawText(px,395,buf);
+    setColor(autoMode?0.5f:0.7f,autoMode?1.0f:0.7f,autoMode?0.5f:0.7f); snprintf(buf,sizeof(buf),"AUTO: %s",autoMode?"ON":"OFF"); drawText(px,345,buf);
+    setColor(0.75f,0.75f,0.85f);
+    drawText(px,150,"Arrows : drive",GLUT_BITMAP_HELVETICA_12); drawText(px,130,"Space  : pick / drop",GLUT_BITMAP_HELVETICA_12);
+    drawText(px,110,"A      : auto mode",GLUT_BITMAP_HELVETICA_12); drawText(px,90,"Esc    : end game",GLUT_BITMAP_HELVETICA_12);
+    if (nowMs() < messageUntilMs) { setColor(1.0f,0.9f,0.4f); drawText(OX,816,message); }
+    else if (score >= WIN_SCORE) { setColor(0.5f,1.0f,0.5f); drawText(OX,816,"Target reached! Keep scoring for the leaderboard."); }
+}
