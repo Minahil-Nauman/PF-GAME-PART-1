@@ -339,4 +339,40 @@ void drawHUD() {
     drawText(px,110,"A      : auto mode",GLUT_BITMAP_HELVETICA_12); drawText(px,90,"Esc    : end game",GLUT_BITMAP_HELVETICA_12);
     if (nowMs() < messageUntilMs) { setColor(1.0f,0.9f,0.4f); drawText(OX,816,message); }
     else if (score >= WIN_SCORE) { setColor(0.5f,1.0f,0.5f); drawText(OX,816,"Target reached! Keep scoring for the leaderboard."); }
+}void drawMenuBackdrop() {
+    setColor(0.12f,0.13f,0.2f); fillRect(0,120,WIN_W,90); setColor(1,1,1);
+    for (int x = 10; x < WIN_W; x += 60) fillRect(x,163,30,4);
+    drawCarAt(220,135,1.0f,0.85f,0.1f,true); drawCarAt(760,135,0.9f,0.1f,0.1f,true);
+}
+void drawMenu() {
+    drawMenuBackdrop(); setColor(1.0f,0.85f,0.1f); drawTextCentered(740,"R U S H   H O U R",GLUT_BITMAP_TIMES_ROMAN_24);
+    setColor(0.8f,0.8f,0.9f); drawTextCentered(700,"Drop passengers fast - 100 points in 3 minutes wins!");
+    setColor(1,1,1); drawTextCentered(570,"1  -  Start New Game"); drawTextCentered(520,"2  -  View Leader-board"); drawTextCentered(470,"3  -  Quit");
+}
+void drawLeaderboard() {
+    setColor(1.0f,0.85f,0.1f); drawTextCentered(740,"L E A D E R - B O A R D",GLUT_BITMAP_TIMES_ROMAN_24); char buf[100];
+    if (hsCount == 0) { setColor(0.8f,0.8f,0.9f); drawTextCentered(520,"No scores yet - be the first!"); }
+    for (int i = 0; i < hsCount; i++) { snprintf(buf,sizeof(buf),"%d.   %-15s   %d",i+1,hsNames[i],hsScores[i]); setColor(1.0f,i==0?0.85f:1.0f,i==0?0.1f:1.0f); drawTextCentered(620-i*50,buf); }
+    setColor(0.7f,0.7f,0.8f); drawTextCentered(150,"Press any key to go back");
+}
+void drawTaxiSelect() {
+    setColor(1.0f,0.85f,0.1f); drawTextCentered(740,"CHOOSE YOUR TAXI",GLUT_BITMAP_TIMES_ROMAN_24);
+    drawCarAt(330,520,1.0f,0.85f,0.1f,true); drawCarAt(650,520,0.9f,0.1f,0.1f,true);
+    setColor(1,1,1); drawText(290,480,"1 - Yellow taxi"); drawText(610,480,"2 - Red taxi"); drawTextCentered(380,"3 - Random colour");
+    setColor(0.7f,0.7f,0.8f); drawTextCentered(300,"Red: obstacle -2, car -3     Yellow: obstacle -4, car -2",GLUT_BITMAP_HELVETICA_12); drawTextCentered(150,"Esc - back");
+}
+void drawNameEntry() {
+    setColor(1.0f,0.85f,0.1f); drawTextCentered(740,"ENTER YOUR NAME",GLUT_BITMAP_TIMES_ROMAN_24);
+    if (taxiColor == YELLOW_TAXI) drawCarAt(490,560,1.0f,0.85f,0.1f,true); else drawCarAt(490,560,0.9f,0.1f,0.1f,true);
+    setColor(0.15f,0.17f,0.28f); fillRect(360,430,300,50); setColor(1,1,1); outlineRect(360,430,300,50);
+    char buf[40]; snprintf(buf,sizeof(buf),"%s%s",playerName,(nowMs()/400)%2?"_":" "); drawText(372,447,buf);
+    setColor(0.7f,0.7f,0.8f); drawTextCentered(370,"Press Enter to start");
+}
+void drawGameOver() {
+    drawBoard(); drawHUD(); glEnable(GL_BLEND); setColor(0,0,0,0.7f); fillRect(0,0,WIN_W,WIN_H); char buf[100];
+    if (wonGame) { setColor(0.4f,1.0f,0.4f); drawTextCentered(600,"YOU WIN!",GLUT_BITMAP_TIMES_ROMAN_24); }
+    else { setColor(1.0f,0.4f,0.4f); drawTextCentered(600,"TIME'S UP - YOU LOSE",GLUT_BITMAP_TIMES_ROMAN_24); }
+    setColor(1,1,1); snprintf(buf,sizeof(buf),"%s scored %d points (%d passengers delivered)",playerName,score,drops); drawTextCentered(540,buf);
+    if (madeLeaderboard) { setColor(1.0f,0.85f,0.1f); drawTextCentered(490,"You made it onto the leader-board!"); }
+    setColor(0.8f,0.8f,0.9f); drawTextCentered(420,"Press Enter to return to the menu");
 }
