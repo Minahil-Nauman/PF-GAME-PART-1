@@ -375,4 +375,69 @@ void drawGameOver() {
     setColor(1,1,1); snprintf(buf,sizeof(buf),"%s scored %d points (%d passengers delivered)",playerName,score,drops); drawTextCentered(540,buf);
     if (madeLeaderboard) { setColor(1.0f,0.85f,0.1f); drawTextCentered(490,"You made it onto the leader-board!"); }
     setColor(0.8f,0.8f,0.9f); drawTextCentered(420,"Press Enter to return to the menu");
+}void GameDisplay() {
+    glClearColor(0.06f,0.07f,0.12f,1.0f); glClear(GL_COLOR_BUFFER_BIT);
+    switch (state) {
+        case MENU: drawMenu(); break; case LEADERBOARD: drawLeaderboard(); break; case TAXI_SELECT: drawTaxiSelect(); break;
+        case NAME_ENTRY: drawNameEntry(); break; case PLAYING: drawBoard(); drawHUD(); break; case GAME_OVER: drawGameOver(); break;
+    }
+    glutSwapBuffers();
+}
+void SetCanvasSize(int width, int height) {
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0,width,0,height,-1,1);
+    glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+}
+void PrintableKeys(unsigned char key, int x, int y) {
+    (void)x; (void)y;
+    switch (state) {
+        case MENU:
+            if (key=='1') state=TAXI_SELECT; else if (key=='2') { loadHighScores(); state=LEADERBOARD; }
+            else if (key=='3'||key==27) { freeAll(); freeHighScores(); exit(0); } break;
+        case LEADERBOARD: state=MENU; break;
+        case TAXI_SELECT:
+            if (key=='1'||key=='2'||key=='3') { taxiColor=(key=='1')?YELLOW_TAXI:(key=='2')?RED_TAXI:rand()%2; nameLen=0; playerName[0]='\0'; state=NAME_ENTRY; }
+            else if (key==27) state=MENU; break;
+        case NAME_ENTRY:
+            if (key==13||key==10) { if (nameLen>0) startGame(); } else if (key==8||key==127) { if (nameLen>0) playerName[--nameLen]='\0'; }
+            else if (key==27) state=MENU; else if (key>=32&&key<=126&&nameLen<NAME_MAX) { playerName[nameLen++]=(key==' ')?'_':(char)key; playerName[nameLen]='\0'; } break;
+        case PLAYING:
+            if (key==' ') doPickDrop(); else if (key=='a'||key=='A') { autoMode=!autoMode; setMessage(autoMode?"AUTO mode ON":"AUTO mode OFF"); }
+            else if (key==27) endGame(); break;
+        case GAME_OVER: if (key==13||key==10||key==27) state=MENU; break;
+    }
+    glutPostRedisplay();
+}
+void NonPrintableKeys(int key, int x, int y) {
+    (void)x; (void)y; if (state != PLAYING) return;
+    if (autoMode) { autoMode = false; setMessage("AUTO mode OFF (manual control)"); }
+    if (key==GLUT_KEY_UP) tryMoveTaxi(1,0); else if (key==GLUT_KEY_DOWN) tryMoveTaxi(-1,0);
+    else if (key==GLUT_KEY_LEFT) tryMoveTaxi(0,-1); else if (key==GLUT_KEY_RIGHT) tryMoveTaxi(0,1);
+    glutPostRedisplay();
+}
+void Timer(int m) {
+    (void)m; int t = nowMs();
+    if (state == PLAYING) {
+        if (secondsLeft() <= 0) endGame();
+        else {
+            if (t - lastCarMs >= CAR_INTERVAL_MS) { moveCars(); lastCarMs = t; }
+            if (autoMode && t - lastAutoMs >= AUTO_INTERVAL_MS) { autoStep(); lastAutoMs = t; }
+        }
+    }
+    glutPostRedisplay(); glutTimerFunc(TIMER_MS, Timer, 0);
+}int main(int argc, char** argv) {
+    srand((unsigned)time(nullptr));
+    initHighScores(); loadHighScores();
+    InitRandomizer();
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
+    glutInitWindowPosition(50, 50); glutInitWindowSize(WIN_W, WIN_H);
+    glutCreateWindow("Rush Hour");
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    SetCanvasSize(WIN_W, WIN_H);
+    glutDisplayFunc(GameDisplay); glutReshapeFunc(SetCanvasSize);
+    glutKeyboardFunc(PrintableKeys); glutSpecialFunc(NonPrintableKeys);
+    glutTimerFunc(TIMER_MS, Timer, 0);
+    glutMainLoop();
+    freeAll(); freeHighScores();
+    return 0;
 }
